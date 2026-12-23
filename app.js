@@ -7,13 +7,16 @@ let D=null, key=null;               // course data, AES key
 
 /* ---------- storage on this device (IndexedDB, falls back to memory) ---------- */
 const S={m:new Map(),db:null,
+    // iOS can drop the connection while the page is in the background, so writes reopen it and try again
+  conn:()=>new Promise((ok,no)=>{const r=indexedDB.open('globalenglish8',1);r.onsuccess=()=>{S.db=r.result;ok()};r.onerror=no}),
+  async tx(f,again=true){if(!S.db)return;try{f(S.db.transaction('kv','readwrite').objectStore('kv'))}catch{if(again)try{await S.conn();S.tx(f,false)}catch{}}},
   open(){return new Promise(ok=>{let r;try{r=indexedDB.open('globalenglish8',1)}catch{return ok()}
     r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=()=>ok();
     r.onsuccess=()=>{S.db=r.result;const c=S.db.transaction('kv').objectStore('kv').openCursor();
       c.onsuccess=()=>{const k=c.result;if(!k)return ok();S.m.set(k.key,k.value);k.continue()};c.onerror=()=>ok()}})},
   get:(k,d)=>S.m.has(k)?S.m.get(k):d,
-  set(k,v){S.m.set(k,v);try{S.db?.transaction('kv','readwrite').objectStore('kv').put(v,k)}catch{}},
-  del(k){S.m.delete(k);try{S.db?.transaction('kv','readwrite').objectStore('kv').delete(k)}catch{}}};
+  set(k,v){S.m.set(k,v);S.tx(o=>o.put(v,k))},
+  del(k){S.m.delete(k);S.tx(o=>o.delete(k))}};
 
 /* ---------- encrypted files: 12-byte iv + AES-GCM ciphertext ---------- */
 async function getFile(path){
@@ -31,15 +34,27 @@ async function loadData(k,v){const o=JSON.parse(dec.decode(await open_('data.enc
 const lessons=()=>D.units.flatMap(u=>u.lessons), byId=id=>lessons().find(l=>l.id===id);
 const norm=s=>String(s??'').toLowerCase().replace(/[‘’`´]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-')
   .replace(/\bcan't\b/g,'cannot').replace(/\bwon't\b/g,'will not').replace(/n't\b/g,' not').replace(/'re\b/g,' are').replace(/'ve\b/g,' have').replace(/'m\b/g,' am').replace(/'ll\b/g,' will')
-  .replace(/[.,!?;:"()]/g,' ').replace(/\s+/g,' ').trim();
-const strict=s=>String(s??'').replace(/[‘’`´]/g,"'").replace(/\s+/g,' ').trim();
+  .replace(/[.,!?;:"()…]/g,' ').replace(/\s+/g,' ').trim();
+const strict=s=>String(s??'').replace(/[‘’`´]/g,"'").replace(/[“”]/g,'"').replace(/…/g,'...').replace(/\s+/g,' ').trim();
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const time=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+// 0.05 s of silence
+const SILENT='data:audio/wav;base64,'+btoa('RIFF\xb4\x01\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x90\x01\0\0'+'\x80'.repeat(400));
 const spk='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3a4.500 4.500 0 0 0-2.500-4v8a4.500 4.500 0 0 0 2.500-4zM14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600z"/></svg>';
 const sayBtn=t=>`<button class="say" data-say="${esc(t)}" aria-label="Nghe: ${esc(t)}">${spk}</button>`;
-function say(t){const y=window.speechSynthesis;if(!y)return;au.pause();y.cancel();
+// recorded voice: one encrypted bundle per lesson = 4-byte length + JSON {text:[start,length]} + mp3 clips
+const vo=new Audio();let V={k:null,p:null,x:null,b:null},voTok=0,voUrl=null;
+function voices(l){const k=l.id.replace('.','-');if(V.k===k&&!V.bad)return V.p;const w=V={k,x:null,b:null};
+  return w.p=open_(`voice/${k}.enc?v=${D.v}`).then(b=>{const n=new DataView(b).getUint32(0);w.x=JSON.parse(dec.decode(new Uint8Array(b,4,n)));w.b=b.slice(4+n)}).catch(()=>{w.bad=true})}
+async function say(t){au.pause();window.speechSynthesis?.cancel();const tok=++voTok,l=cur;if(!l)return speak(t);
+  // iOS: play() has to be called inside the tap, also when the clips are still downloading
+  if(!V.x){vo.src=SILENT;vo.play().catch(()=>{});await voices(l);if(tok!==voTok)return}
+  const c=V.x?.[t];if(!c)return speak(t);
+  if(voUrl)URL.revokeObjectURL(voUrl);voUrl=URL.createObjectURL(new Blob([V.b.slice(c[0],c[0]+c[1])],{type:'audio/mpeg'}));vo.src=voUrl;
+  try{await vo.play()}catch(e){if(e.name!=='AbortError'&&tok===voTok)speak(t)}}
+function speak(t){const y=window.speechSynthesis;if(!y)return;
   const u=new SpeechSynthesisUtterance(t.replace(/\(.*?\)/g,'').replace(/…/g,' ').replace(/ \/ /g,', '));u.lang='en-GB';u.rate=.9;
-  const v=y.getVoices().find(v=>v.lang.replace('_','-')==='en-GB');if(v)u.voice=v;y.speak(u)}
+  const a=y.getVoices().filter(v=>/^en/.test(v.lang)),v=a.find(v=>/Samantha|Ava|Allison|Serena|Kate|Martha|Zira|Jenny|Sonia|Female/i.test(v.name));if(v){u.voice=v;u.lang=v.lang}y.speak(u)}
 const steps=l=>['tu-vung','doc-nghe',...(l.ex.length?['bai-tap']:[])];
 const stepName={'tu-vung':'Từ vựng','doc-nghe':"Learner's Book",'bai-tap':'Workbook'};
 const isDone=(l,s)=>!!S.get('done:'+l.id+':'+s), prog=l=>steps(l).filter(s=>isDone(l,s)).length/steps(l).length;
@@ -79,7 +94,7 @@ function lesson(){const l=cur,u=unitOf(l);document.title=l.id+' '+l.title;
 
 /* ---------- vocabulary ---------- */
 const li=a=>`<ul class="words">${a.map(([w,v])=>`<li>${sayBtn(w)}<span><b lang="en">${esc(w)}</b>${esc(v)}</span></li>`).join('')}</ul>`;
-function vocab(l){return `<section class="sec"><h2>Từ mới</h2>${li(l.words)}</section><section class="sec"><h2>Cụm từ</h2>${li(l.phrases)}</section>
+function vocab(l){voices(l);return `<section class="sec"><h2>Từ mới</h2>${li(l.words)}</section><section class="sec"><h2>Cụm từ</h2>${li(l.phrases)}</section>
  <section class="sec"><h2>Mẫu câu</h2><div class="pats">${l.patterns.map(([p,v,x],i)=>`<div class="pat"><div><b lang="en">${esc(p)}</b><p>${esc(v)}</p><p class="row" style="margin-top:4px">${sayBtn(x)}<q lang="en">${esc(x)}</q></p></div><div><label for="pt${i}">Viết một câu của em</label><textarea id="pt${i}" lang="en" spellcheck="true" data-save="pt:${l.id}:${i}">${esc(S.get(`pt:${l.id}:${i}`,''))}</textarea></div></div>`).join('')}</div></section>
  <section class="sec"><h2>Luyện từ</h2><div class="tabs">${[['cards','Lật thẻ'],['pick','Chọn nghĩa'],['spell','Nghe và viết']].map(([k,t])=>`<button data-pr="${k}">${t}</button>`).join('')}</div><div id="pr"></div></section>`}
 let Q=null;
@@ -95,25 +110,27 @@ function ask(){const b=$('#pr'),q=Q.deck[Q.i];if(!b)return;
 /* ---------- book pages with ink ---------- */
 const pages=new Map();let urls=[],tool='hand',color='#d5202f';
 const tools=[['hand','Cuộn trang'],['pen','Bút'],['mark','Tô sáng'],['circle','Khoanh'],['text','Gõ chữ'],['rub','Tẩy']];
-const sheet=(n)=>`<div class="stick"><div class="ink">${tools.map(([k,t])=>`<button data-tool="${k}" aria-pressed="${tool===k}">${t}</button>`).join('')}<button data-undo="${n}">Hoàn tác</button><button data-a="big">Phóng to</button></div><div class="sheet ${tool==='hand'?'':'draw'}" data-p="${n}" style="aspect-ratio:1300/${n.startsWith('lb')?1550:1630}"><div class="wait">Đang mở trang…</div><canvas></canvas></div></div>`;
+const sheet=(n)=>`<div class="stick"><div class="ink">${tools.map(([k,t])=>`<button data-tool="${k}" aria-pressed="${tool===k}">${t}</button>`).join('')}<button data-undo="${n}">Hoàn tác</button><button data-a="big">Phóng to</button></div><div class="pan"><div class="sheet ${tool==='hand'?'':'draw'}" data-p="${n}" style="aspect-ratio:1300/${n.startsWith('lb')?1550:1630}"><div class="wait">Đang mở trang…</div><canvas></canvas></div></div></div>`;
 const lbPage=p=>`<section class="pg">${sheet('lb-'+String(p).padStart(3,'0'))}<div class="ans"><div class="ex" style="border:0"><h3><span>Trang ${p-1}</span>Câu trả lời của em</h3><textarea style="min-height:220px" id="nt${p}" lang="en" aria-label="Câu trả lời trang ${p-1}" data-save="nt:lb-${p}" placeholder="Ghi số bài rồi viết câu trả lời, ví dụ: 3a …">${esc(S.get('nt:lb-'+p,''))}</textarea></div></div></section>`;
 function watch(){io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);loadPage(e.target)}}),{rootMargin:'900px'});
   document.querySelectorAll('.sheet').forEach(s=>{setup(s);io.observe(s)})}
 async function loadPage(s){const w=s.querySelector('.wait'),n=s.dataset.p;
   try{const u=URL.createObjectURL(new Blob([await open_(`book/${n}.enc`)],{type:'image/jpeg'}));urls.push(u);
-    const i=new Image();i.alt=`Trang ${+n.slice(3)-1} ${n.startsWith('lb')?"Learner's Book":'Workbook'}`;i.src=u;await i.decode();w.remove();s.prepend(i)}
+    const i=new Image();i.alt=`Trang ${+n.slice(3)-1} ${n.startsWith('lb')?"Learner's Book":'Workbook'}`;await new Promise((ok,no)=>{i.onload=ok;i.onerror=no;i.src=u});w.remove();s.prepend(i)}
   catch(e){w.innerHTML='<p>Chưa mở được trang này. Kiểm tra mạng rồi thử lại.</p><button data-a="retry">Thử lại</button>';w.style.zIndex=3}}
 function setup(s){const n=s.dataset.p,c=s.querySelector('canvas'),st={n,s,c,ink:structuredClone(S.get('ink:'+n,[]))};pages.set(n,st);
   const ro=new ResizeObserver(()=>{if(!s.isConnected)return ro.disconnect();const d=Math.min(devicePixelRatio||1,2);c.width=s.clientWidth*d;c.height=s.clientHeight*d;draw(st)});ro.observe(s);
-  let now=null,moved=false;const at=e=>{const r=c.getBoundingClientRect();return[+((e.clientX-r.left)/r.width).toFixed(4),+((e.clientY-r.top)/r.height).toFixed(4)]};
-  c.onpointerdown=e=>{if(tool==='hand'||tool==='text'||!e.isPrimary)return;e.preventDefault();const p=at(e);
+  let now=null,moved=false,pid=null,kind='';const at=e=>{const r=c.getBoundingClientRect();return[+((e.clientX-r.left)/r.width).toFixed(4),+((e.clientY-r.top)/r.height).toFixed(4)]};
+  c.onpointerdown=e=>{if(tool==='hand'||tool==='text'||!e.isPrimary)return;e.preventDefault();
+    // Apple Pencil wins over a palm resting on the page
+    if(now){if(e.pointerType!=='pen'||kind==='pen')return;if(now.t!=='rub')st.ink.pop()}pid=e.pointerId;kind=e.pointerType;const p=at(e);
     if(tool==='rub'){now={t:'rub'};moved=false;rub(p)}else{now={t:tool,c:color,p:[p]};st.ink.push(now)}
     try{c.setPointerCapture(e.pointerId)}catch{}};
   const rub=p=>{const k=st.ink.length;st.ink=st.ink.filter(o=>o.t==='text'||!hit(o,p));if(st.ink.length!==k){moved=true;draw(st)}};
   const hit=(o,[x,y])=>o.t==='circle'?(()=>{const[a,b]=box(o),rx=Math.max((b[0]-a[0])/2,.01),ry=Math.max((b[1]-a[1])/2,.01),d=Math.hypot((x-(a[0]+b[0])/2)/rx,(y-(a[1]+b[1])/2)/ry);return d<1.35})():o.p.some(q=>Math.hypot(q[0]-x,q[1]-y)<.018);
-  c.onpointermove=e=>{if(!now||!e.isPrimary)return;const es=e.getCoalescedEvents?.()||[],ps=(es.length?es:[e]).map(at);
+  c.onpointermove=e=>{if(!now||e.pointerId!==pid)return;const es=e.getCoalescedEvents?.()||[],ps=(es.length?es:[e]).map(at);
     if(now.t==='rub')ps.forEach(rub);else if(now.t==='circle')now.p=[now.p[0],ps.at(-1)];else now.p.push(...ps);draw(st)};
-  c.onpointerup=c.onpointercancel=()=>{if(!now)return;if(now.t==='circle'&&now.p.length<2){const[x,y]=now.p[0];now.p=[[x-.03,y-.011],[x+.03,y+.011]]}
+  c.onpointerup=c.onpointercancel=e=>{if(!now||e.pointerId!==pid)return;if(now.t==='circle'&&now.p.length<2){const[x,y]=now.p[0];now.p=[[x-.03,y-.011],[x+.03,y+.011]]}
     if(now.t!=='rub'||moved)keep(st);now=null;draw(st)};
   c.onclick=e=>{if(tool==='text')addNote(st,at(e))};
   notes(st)}
@@ -163,31 +180,35 @@ const au=new Audio();au.preload='auto';
 const P={g:null,part:-1,pos:0,a:null,b:null,id:null,url:null,tok:0,busy:false,
   show(u,id){const g=u<5?'a':u<8?'b':'c';P.id=id||null;if(P.g!==g){au.pause();P.g=g;P.part=-1;P.pos=S.get('pos:'+g,0);P.a=P.b=null}pl.hidden=false;P.ui();const m=id&&S.get('mk:'+id);if(m!=null)P.seek(m,false)},
   get A(){return D.audio[P.g]},
-  now(){return P.part<0?P.pos:P.A.parts[P.part].s+au.currentTime},
-  ui(){const u=P.g==='a'?'1–4':P.g==='b'?'5–7':'8–9',mk=lessons().filter(l=>unitG(l)===P.g&&S.get('mk:'+l.id)!=null);
+  now(){return P.part<0?P.pos:P.base+au.currentTime},
+  ui(){P.drag=false;const u=P.g==='a'?'1–4':P.g==='b'?'5–7':'8–9',mk=lessons().filter(l=>unitG(l)===P.g&&S.get('mk:'+l.id)!=null);
     pl.innerHTML=`<div class="r"><button class="play" data-a="play">Nghe</button><button data-a="sk" data-s="-5" aria-label="Lùi 5 giây">−5s</button><button data-a="sk" data-s="5" aria-label="Tới 5 giây">+5s</button><input id="seek" type="range" min="0" max="${P.A.dur}" step="1" aria-label="Vị trí trong bản ghi"><output id="tm"></output></div>
     <div class="r"><span>Audio Unit ${u}</span><button data-a="gap" data-s="-1">Đoạn trước</button><button data-a="gap" data-s="1">Đoạn sau</button><button data-a="ab" id="ab">Lặp đoạn</button><select id="rate" aria-label="Tốc độ">${[.7,.85,1,1.15].map(r=>`<option value="${r}" ${r===au.playbackRate?'selected':''}>${r}x</option>`).join('')}</select>${P.id?`<button data-a="mk">${S.get('mk:'+P.id)!=null?'Đổi':'Đặt'} mốc cho bài ${P.id}</button>`:''}${mk.map(l=>`<button data-a="to" data-s="${S.get('mk:'+l.id)}">${l.id} · ${time(S.get('mk:'+l.id))}</button>`).join('')}</div>`;P.tick()},
-  tick(){const t=P.now(),s=$('#seek');if(!s||pl.hidden)return;if(document.activeElement!==s||!P.drag)s.value=t;$('#tm').textContent=`${time(t)} / ${time(P.A.dur)}`;
+  tick(){const t=P.now(),s=$('#seek');if(!s||pl.hidden)return;if(!P.drag){s.value=t;$('#tm').textContent=`${time(t)} / ${time(P.A.dur)}`}
     pl.querySelector('.play').textContent=P.busy?'Đang tải':au.paused?'Nghe':'Dừng';const b=$('#ab');b.textContent=P.a==null?'Lặp đoạn':P.b==null?'Chọn điểm cuối':'Thôi lặp';b.setAttribute('aria-pressed',P.a!=null);
     if(P.b!=null&&t>=P.b&&!au.paused)P.seek(P.a,true)},
   // iPad Safari only lets an audio element play if play() was first called inside a tap, before the download
-  unlock(){if(P.part<0&&!P.un){P.un=true;au.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';au.play().catch(()=>{})}},
-  async seek(t,play=!au.paused){t=Math.max(0,Math.min(t,P.A.dur-1));const i=P.A.parts.findLastIndex(p=>t>=p.s),g=P.g,tok=++P.tok;P.pos=t;
-    if(P.part===i){au.currentTime=t-P.A.parts[i].s;if(play)await au.play().catch(()=>{});return P.tick()}
-    if(!play){P.part=-1;au.pause();return P.tick()}
-    P.part=-1;P.busy=true;P.tick();
-    try{const b=await open_('audio/'+P.A.parts[i].f.replace('.mp3','.enc'));if(tok!==P.tok||g!==P.g)return;const rate=au.playbackRate;if(P.url)URL.revokeObjectURL(P.url);P.url=URL.createObjectURL(new Blob([b],{type:'audio/mpeg'}));
-      au.onloadedmetadata=au.onerror=null;au.src=P.url;await new Promise((ok,no)=>{au.onloadedmetadata=ok;au.onerror=no});if(tok!==P.tok)return;au.playbackRate=au.defaultPlaybackRate=rate;au.currentTime=Math.max(0,P.pos-P.A.parts[i].s);P.part=i;P.busy=false;await au.play().catch(()=>{})}
-    catch{if(tok===P.tok)$('#tm').textContent='Chưa tải được audio'}finally{if(tok===P.tok){P.busy=false;if(P.part>=0)P.tick()}}}};
+  unlock(){if(P.part<0&&!P.un){P.un=true;au.src=SILENT;au.play().catch(()=>{})}},
+  // The parts are constant 64 kbit/s MP3, so a position is a byte offset. Cutting the clip there works in every browser;
+  // setting currentTime on a decrypted (blob) file does not always work in Safari's engine.
+  async seek(t,play=!au.paused||P.busy){t=Math.max(0,Math.min(t,P.A.dur-1));const i=P.A.parts.findLastIndex(p=>t>=p.s),g=P.g,tok=++P.tok;P.pos=t;P.part=-1;
+    if(!play){P.busy=false;au.pause();return P.tick()}
+    try{if(P.bk!==g+i){P.busy=true;au.pause();P.tick();const b=await open_('audio/'+P.A.parts[i].f.replace('.mp3','.enc'));if(tok!==P.tok||g!==P.g)return;P.buf=b;P.bk=g+i}
+      const old=P.url,rate=au.playbackRate;P.url=URL.createObjectURL(new Blob([P.buf.slice(Math.floor((t-P.A.parts[i].s)*8000))],{type:'audio/mpeg'}));
+      au.src=P.url;au.playbackRate=au.defaultPlaybackRate=rate;if(old)URL.revokeObjectURL(old);P.base=t;P.part=i;P.busy=false;await au.play().catch(()=>{});P.tick()}
+    catch{if(tok===P.tok){P.busy=false;P.tick();$('#tm').textContent='Chưa tải được audio'}}}};
 const unitG=l=>{const n=+l.id[0];return n<5?'a':n<8?'b':'c'};
 let lastSave=0;
 au.ontimeupdate=()=>{P.tick();if(Date.now()-lastSave>5000&&P.part>=0){lastSave=Date.now();S.set('pos:'+P.g,P.now())}};au.onplay=au.onpause=()=>P.g&&P.tick();
 au.onended=()=>{if(P.part<0)return;const n=P.A.parts[P.part+1];if(n)P.seek(n.s+.01,true)};
 
 /* ---------- settings, backup ---------- */
-function settings(){menu.innerHTML=`<div><h2>Cài đặt</h2><p>Bài làm được lưu trên thiết bị này. Muốn chuyển sang máy khác hoặc gửi giáo viên xem, hãy lưu ra tệp rồi mở tệp đó ở máy kia.</p><button data-a="save">Lưu bài làm ra tệp</button><label>Mở tệp bài làm (thay bài đang có trên máy này)<input type="file" id="load" accept=".json,application/json"></label><p id="mm" role="status"></p><button data-a="lock">Khoá web trên máy này</button><button class="main" data-a="close">Đóng</button></div>`;menu.showModal()}
+function settings(){menu.innerHTML=`<div><h2>Cài đặt</h2><p>Bài làm được lưu trên thiết bị này. Muốn chuyển sang máy khác hoặc gửi giáo viên xem, hãy lưu ra tệp rồi mở tệp đó ở máy kia.</p>${ios&&!navigator.standalone?'<p>Trên iPhone, iPad: bấm nút Chia sẻ của Safari, chọn “Thêm vào MH chính”, rồi luôn mở web từ biểu tượng đó. Nếu chỉ mở trong Safari, máy có thể tự xoá bài làm sau 7 ngày không vào web.</p>':''}<button data-a="save">Lưu bài làm ra tệp</button><label>Mở tệp bài làm (thay bài đang có trên máy này)<input type="file" id="load" accept=".json,application/json"></label><p id="mm" role="status"></p><button data-a="lock">Khoá web trên máy này</button><button class="main" data-a="close">Đóng</button></div>`;menu.showModal()}
+const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 const own=k=>/^(ans|pt|nt|ink|done|mk|pos|last)/.test(k);
-function backup(){const o={app:'globalenglish8',at:new Date().toISOString(),data:Object.fromEntries([...S.m].filter(([k])=>own(k)))};const a=document.createElement('a'),d=new Date();a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:'application/json'}));a.download=`bai-lam-global-english-8-${d.getDate()}-${d.getMonth()+1}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
+async function backup(){const o={app:'globalenglish8',at:new Date().toISOString(),data:Object.fromEntries([...S.m].filter(([k])=>own(k)))};const a=document.createElement('a'),d=new Date(),f=new File([JSON.stringify(o)],`bai-lam-global-english-8-${d.getDate()}-${d.getMonth()+1}.json`,{type:'application/json'});
+  if(ios&&navigator.canShare?.({files:[f]}))try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}
+  a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
 async function restore(f){try{const o=JSON.parse(await f.text());if(o.app!=='globalenglish8'||typeof o.data!=='object')throw 0;[...S.m.keys()].filter(own).forEach(S.del);Object.entries(o.data).forEach(([k,v])=>own(k)&&S.set(k,v));menu.close();route()}catch{$('#mm').textContent='Tệp này không phải tệp bài làm của web.'}}
 
 /* ---------- events ---------- */
@@ -205,12 +226,12 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b
   if(d.redo){S.del(ak(+d.redo));return paint(+d.redo)}
   switch(d.a){
     case'menu':return settings();case'close':return menu.close();case'save':return backup();
-    case'lock':S.del('key');au.pause();return location.reload();
+    case'lock':S.del('key');au.pause();return setTimeout(()=>location.reload(),200);
     case'next':S.set('done:'+cur.id+':'+step,1);return go(d.to);
     case'flip':Q.back=!Q.back;return ask();case'nq':Q.i++;Q.back=false;return ask();
     case'big':{const p=b.closest('.pg');p.classList.toggle('big');b.textContent=p.classList.contains('big')?'Thu nhỏ':'Phóng to';return}
     case'retry':{const s=b.closest('.sheet');s.querySelector('.wait').textContent='Đang mở trang…';return loadPage(s)}
-    case'play':window.speechSynthesis?.cancel();if(P.busy)return;if(au.paused||P.part<0)P.unlock();return au.paused||P.part<0?P.seek(P.now(),true):au.pause();
+    case'play':window.speechSynthesis?.cancel();vo.pause();if(P.busy)return;if(au.paused||P.part<0)P.unlock();return au.paused||P.part<0?P.seek(P.now(),true):au.pause();
     case'sk':return P.seek(P.now()+ +d.s);case'to':P.unlock();return P.seek(+d.s,true);
     case'gap':{const t=P.now(),g=[0,...P.A.gaps];return P.seek(+d.s>0?g.find(x=>x>t+.5)??t:g.findLast(x=>x<t-2)??0)}
     case'ab':if(P.a==null)P.a=P.now();else if(P.b==null&&P.now()>P.a+1)P.b=P.now();else P.a=P.b=null;return P.tick();
