@@ -64,11 +64,11 @@ let cur=null,step=null,io=null;
 const go=h=>{if(location.hash==='#'+h)route();else location.hash=h};
 const link=(l,s)=>l.id.replace('.','-')+'-'+s;
 function route(){if(!D)return;
-  io?.disconnect();pages.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  P.hide();io?.disconnect();pages.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
   const m=location.hash.match(/^#(\d)-(\d+)-([a-z-]+)$/);cur=m&&byId(m[1]+'.'+m[2]);step=cur&&(steps(cur).includes(m[3])?m[3]:'tu-vung');
   top_.hidden=false;if(cur){S.set('last',link(cur,step));lesson()}else home();window.scrollTo(0,0);app.focus({preventScroll:true})}
 
-function home(){pl.hidden=true;au.pause();document.title='Global English 8';
+function home(){document.title='Global English 8';
   top_.innerHTML='<div class="wrap"><b></b><button data-a="menu">Cài đặt</button></div>';
   const last=S.get('last'),m=last&&last.match(/^(\d)-(\d+)/),nl=m?byId(m[1]+'.'+m[2]):lessons()[0];
   app.innerHTML=`<section class="hero"><div class="wrap"><h1>Global English 8</h1><button data-go="${last||link(nl,'tu-vung')}">${m?'Học tiếp':'Bắt đầu'} ${esc(nl.id)} ${esc(nl.title)}</button></div></section>`+
@@ -80,7 +80,7 @@ function home(){pl.hidden=true;au.pause();document.title='Global English 8';
 const unitOf=l=>D.units.find(u=>u.lessons.includes(l));
 function check(u){top_.innerHTML=`<div class="wrap"><button data-go="">Lộ trình</button><b>Unit ${u.n}: Check your progress</b><button data-a="menu">Cài đặt</button></div>`;
   app.innerHTML=`<div class="wrap"><div class="intro"><h1>Check your progress</h1><p class="mute">Ôn lại cả Unit ${u.n}. Viết thẳng lên trang hoặc gõ vào ô bên cạnh.</p></div>${u.check.map(p=>lbPage(p)).join('')}<div class="next">${D.units[u.n]?`<button class="main" data-go="${link(D.units[u.n].lessons[0],'tu-vung')}">Sang Unit ${u.n+1}</button>`:'<button class="main" data-go="">Về lộ trình</button>'}</div></div>`;
-  watch();P.show(u.n)}
+  watch()}
 
 function lesson(){const l=cur,u=unitOf(l);document.title=l.id+' '+l.title;
   top_.innerHTML=`<div class="wrap"><button data-go="">Lộ trình</button><b>${l.id} ${esc(l.title)}</b><nav aria-label="Các phần của bài">${steps(l).map(s=>`<button data-go="${link(l,s)}" ${s===step?'aria-current="step"':''}>${stepName[s]}${isDone(l,s)?' ✓':''}</button>`).join('')}</nav><button data-a="menu">Cài đặt</button></div>`;
@@ -89,7 +89,6 @@ function lesson(){const l=cur,u=unitOf(l);document.title=l.id+' '+l.title;
   app.innerHTML=`<div class="wrap"><div class="intro"><h1>${head}</h1><p class="mute">${esc(l.goal)}</p></div>${step==='tu-vung'?vocab(l):step==='doc-nghe'?l.lb.map(p=>lbPage(p)).join(''):wb(l)}
   <div class="next">${nx?`<button class="main" data-a="next" data-to="${link(l,nx)}">Xong, sang ${stepName[nx]}</button>`:`<button class="main" data-a="next" data-to="${nl?link(nl,'tu-vung'):''}">${nl?`Xong, sang bài ${nl.id}`:'Xong khoá học'}</button>`}</div></div>`;
   if(step==='tu-vung')practice('cards');else watch();
-  if(step==='doc-nghe')P.show(u.n,l.id);else{pl.hidden=true;au.pause()}
   if(step==='bai-tap')l.ex.forEach((e,i)=>paint(i))}
 
 /* ---------- vocabulary ---------- */
@@ -110,7 +109,7 @@ function ask(){const b=$('#pr'),q=Q.deck[Q.i];if(!b)return;
 /* ---------- book pages with ink ---------- */
 const pages=new Map();let urls=[],tool='hand',color='#d5202f';
 const tools=[['hand','Cuộn trang'],['pen','Bút'],['mark','Tô sáng'],['circle','Khoanh'],['text','Gõ chữ'],['rub','Tẩy']];
-const sheet=(n)=>`<div class="stick"><div class="ink">${tools.map(([k,t])=>`<button data-tool="${k}" aria-pressed="${tool===k}">${t}</button>`).join('')}<button data-undo="${n}">Hoàn tác</button><button data-a="big">Phóng to</button></div><div class="pan"><div class="sheet ${tool==='hand'?'':'draw'}" data-p="${n}" style="aspect-ratio:1300/${n.startsWith('lb')?1550:1630}"><div class="wait">Đang mở trang…</div><canvas></canvas></div></div></div>`;
+const sheet=(n)=>`<div class="stick">${clipRow(n)}<div class="ink">${tools.map(([k,t])=>`<button data-tool="${k}" aria-pressed="${tool===k}">${t}</button>`).join('')}<button data-undo="${n}">Hoàn tác</button><button data-a="big">Phóng to</button></div><div class="pan"><div class="sheet ${tool==='hand'?'':'draw'}" data-p="${n}" style="aspect-ratio:1300/${n.startsWith('lb')?1550:1630}"><div class="wait">Đang mở trang…</div><canvas></canvas>${clipPins(n)}</div></div></div>`;
 const lbPage=p=>`<section class="pg">${sheet('lb-'+String(p).padStart(3,'0'))}<div class="ans"><div class="ex" style="border:0"><h3><span>Trang ${p-1}</span>Câu trả lời của em</h3><textarea style="min-height:220px" id="nt${p}" lang="en" aria-label="Câu trả lời trang ${p-1}" data-save="nt:lb-${p}" placeholder="Ghi số bài rồi viết câu trả lời, ví dụ: 3a …">${esc(S.get('nt:lb-'+p,''))}</textarea></div></div></section>`;
 function watch(){io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);loadPage(e.target)}}),{rootMargin:'900px'});
   document.querySelectorAll('.sheet').forEach(s=>{setup(s);io.observe(s)})}
@@ -175,32 +174,37 @@ function put(i,j,v){const s=structuredClone(val(i));s.v[j]=v;s.done=false;s.show
 function used(i){const e=cur.ex[i],c={};Object.values(val(i).v).forEach(v=>{const k=norm(v);if(k)c[k]=(c[k]||0)+1});document.querySelectorAll(`[data-x="${i}"] [data-w]`).forEach(b=>{const k=norm(b.dataset.w),u=c[k]>0;if(u)c[k]--;b.classList.toggle('used',u)})}
 let focusIn=null;
 
-/* ---------- audio: each recording is a chain of encrypted parts ---------- */
+/* ---------- audio: one encrypted clip per listening exercise ---------- */
 const au=new Audio();au.preload='auto';
-const P={g:null,part:-1,pos:0,a:null,b:null,id:null,url:null,tok:0,busy:false,
-  show(u,id){const g=u<5?'a':u<8?'b':'c';P.id=id||null;if(P.g!==g){au.pause();P.g=g;P.part=-1;P.pos=S.get('pos:'+g,0);P.a=P.b=null}pl.hidden=false;P.ui();const m=id&&S.get('mk:'+id);if(m!=null)P.seek(m,false)},
-  get A(){return D.audio[P.g]},
+const P={t:0,part:-1,pos:0,base:0,a:null,b:null,l:'',url:null,tok:0,busy:false,rep:false,
+  get T(){return D.audio.t[P.t]},
   now(){return P.part<0?P.pos:P.base+au.currentTime},
-  ui(){P.drag=false;const u=P.g==='a'?'1–4':P.g==='b'?'5–7':'8–9',mk=lessons().filter(l=>unitG(l)===P.g&&S.get('mk:'+l.id)!=null);
-    pl.innerHTML=`<div class="r"><button class="play" data-a="play">Nghe</button><button data-a="sk" data-s="-5" aria-label="Lùi 5 giây">−5s</button><button data-a="sk" data-s="5" aria-label="Tới 5 giây">+5s</button><input id="seek" type="range" min="0" max="${P.A.dur}" step="1" aria-label="Vị trí trong bản ghi"><output id="tm"></output></div>
-    <div class="r"><span>Audio Unit ${u}</span><button data-a="gap" data-s="-1">Đoạn trước</button><button data-a="gap" data-s="1">Đoạn sau</button><button data-a="ab" id="ab">Lặp đoạn</button><select id="rate" aria-label="Tốc độ">${[.7,.85,1,1.15].map(r=>`<option value="${r}" ${r===au.playbackRate?'selected':''}>${r}x</option>`).join('')}</select>${P.id?`<button data-a="mk">${S.get('mk:'+P.id)!=null?'Đổi':'Đặt'} mốc cho bài ${P.id}</button>`:''}${mk.map(l=>`<button data-a="to" data-s="${S.get('mk:'+l.id)}">${l.id} · ${time(S.get('mk:'+l.id))}</button>`).join('')}</div>`;P.tick()},
-  tick(){const t=P.now(),s=$('#seek');if(!s||pl.hidden)return;if(!P.drag){s.value=t;$('#tm').textContent=`${time(t)} / ${time(P.A.dur)}`}
-    pl.querySelector('.play').textContent=P.busy?'Đang tải':au.paused?'Nghe':'Dừng';const b=$('#ab');b.textContent=P.a==null?'Lặp đoạn':P.b==null?'Chọn điểm cuối':'Thôi lặp';b.setAttribute('aria-pressed',P.a!=null);
+  hide(){P.tok++;au.pause();P.t=0;P.part=-1;P.busy=false;pl.hidden=true;P.lit()},
+  open(t,l){if(P.t===t)return P.toggle();P.unlock();au.pause();P.t=t;P.l=l;P.part=-1;P.pos=0;P.a=P.b=null;P.busy=false;pl.hidden=false;P.ui();return P.seek(0,true)},
+  toggle(){window.speechSynthesis?.cancel();vo.pause();if(P.busy)return;if(P.part<0||au.paused){P.unlock();const t=P.now();return P.seek(t>P.T.d-1?0:t,true)}au.pause()},
+  lit(){document.querySelectorAll('[data-clip]').forEach(b=>{const on=+b.dataset.clip===P.t;b.classList.toggle('on',on);b.classList.toggle('run',on&&!au.paused&&P.part>=0)})},
+  ui(){P.drag=false;pl.innerHTML=`<div class="r"><button class="play" data-a="play">Nghe</button><button data-a="sk" data-s="-5" aria-label="Lùi 5 giây">−5s</button><button data-a="sk" data-s="5" aria-label="Tới 5 giây">+5s</button><input id="seek" type="range" min="0" max="${P.T.d}" step="0.5" aria-label="Vị trí trong bài nghe"><output id="tm"></output></div>
+    <div class="r"><b>${esc(P.l)}</b><button data-a="gap" data-s="-1">Câu trước</button><button data-a="gap" data-s="1">Câu sau</button><button data-a="rep" aria-pressed="${P.rep}">Lặp cả bài</button><button data-a="ab" id="ab">Lặp đoạn</button><select id="rate" aria-label="Tốc độ">${[.7,.85,1,1.15].map(r=>`<option value="${r}" ${r===au.playbackRate?'selected':''}>${r}x</option>`).join('')}</select></div>`;P.tick()},
+  tick(){const s=$('#seek');if(!s||pl.hidden)return;const t=Math.min(P.now(),P.T.d);if(!P.drag){s.value=t;$('#tm').textContent=`${time(t)} / ${time(P.T.d)}`}
+    pl.querySelector('.play').textContent=P.busy?'Đang tải':au.paused?'Nghe':'Dừng';const b=$('#ab');b.textContent=P.a==null?'Lặp đoạn':P.b==null?'Chọn điểm cuối':'Thôi lặp';b.setAttribute('aria-pressed',P.a!=null);P.lit();
     if(P.b!=null&&t>=P.b&&!au.paused)P.seek(P.a,true)},
   // iPad Safari only lets an audio element play if play() was first called inside a tap, before the download
   unlock(){if(P.part<0&&!P.un){P.un=true;au.src=SILENT;au.play().catch(()=>{})}},
-  // The parts are constant 64 kbit/s MP3, so a position is a byte offset. Cutting the clip there works in every browser;
+  // The clips are constant 64 kbit/s MP3, so a position is a byte offset. Cutting the clip there works in every browser;
   // setting currentTime on a decrypted (blob) file does not always work in Safari's engine.
-  async seek(t,play=!au.paused||P.busy){t=Math.max(0,Math.min(t,P.A.dur-1));const i=P.A.parts.findLastIndex(p=>t>=p.s),g=P.g,tok=++P.tok;P.pos=t;P.part=-1;
+  async seek(t,play=!au.paused||P.busy){t=Math.max(0,Math.min(t,P.T.d-.5));const k=P.t,tok=++P.tok;P.pos=t;P.part=-1;
     if(!play){P.busy=false;au.pause();return P.tick()}
-    try{if(P.bk!==g+i){P.busy=true;au.pause();P.tick();const b=await open_('audio/'+P.A.parts[i].f.replace('.mp3','.enc'));if(tok!==P.tok||g!==P.g)return;P.buf=b;P.bk=g+i}
-      const old=P.url,rate=au.playbackRate;P.url=URL.createObjectURL(new Blob([P.buf.slice(Math.floor((t-P.A.parts[i].s)*8000))],{type:'audio/mpeg'}));
-      au.src=P.url;au.playbackRate=au.defaultPlaybackRate=rate;if(old)URL.revokeObjectURL(old);P.base=t;P.part=i;P.busy=false;await au.play().catch(()=>{});P.tick()}
+    try{if(P.bk!==k){P.busy=true;au.pause();P.tick();const b=await open_(`audio/t${String(k).padStart(2,'0')}.enc`);if(tok!==P.tok)return;P.buf=b;P.bk=k}
+      const old=P.url,rate=au.playbackRate;P.url=URL.createObjectURL(new Blob([P.buf.slice(Math.floor(t*8000))],{type:'audio/mpeg'}));
+      au.src=P.url;au.playbackRate=au.defaultPlaybackRate=rate;if(old)URL.revokeObjectURL(old);P.base=t;P.part=0;P.busy=false;await au.play().catch(()=>{});P.tick()}
     catch{if(tok===P.tok){P.busy=false;P.tick();$('#tm').textContent='Chưa tải được audio'}}}};
-const unitG=l=>{const n=+l.id[0];return n<5?'a':n<8?'b':'c'};
-let lastSave=0;
-au.ontimeupdate=()=>{P.tick();if(Date.now()-lastSave>5000&&P.part>=0){lastSave=Date.now();S.set('pos:'+P.g,P.now())}};au.onplay=au.onpause=()=>P.g&&P.tick();
-au.onended=()=>{if(P.part<0)return;const n=P.A.parts[P.part+1];if(n)P.seek(n.s+.01,true)};
+au.ontimeupdate=()=>P.tick();au.onplay=au.onpause=()=>P.t&&P.tick();
+au.onended=()=>{if(P.part<0)return;if(P.b!=null)return P.seek(P.a,true);if(P.rep)return P.seek(0,true);P.pos=0;P.part=-1;P.tick()};
+// clips of a Learner's Book page: a row of buttons above the page, and one on each headphone icon
+const clipsOf=n=>n.startsWith('lb')?D.audio.p[+n.slice(3)]||[]:[];
+const tri='<svg viewBox="0 0 24 24" aria-hidden="true"><path class="p" d="M7 4v16l13-8z"/><path class="q" d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>';
+const clipRow=n=>{const c=clipsOf(n);return c.length?`<div class="clips"><span>Bài nghe</span>${c.map(x=>`<button data-clip="${x.t}" data-l="${esc(x.l)}">${tri}${esc(x.l)} <small>${time(D.audio.t[x.t].d)}</small></button>`).join('')}</div>`:''};
+const clipPins=n=>clipsOf(n).filter(x=>x.y).map(x=>`<button class="pin" data-clip="${x.t}" data-l="${esc(x.l)}" style="top:${x.y*100}%" aria-label="Nghe ${esc(x.l)}">${tri}</button>`).join('');
 
 /* ---------- settings, backup ---------- */
 function settings(){menu.innerHTML=`<div><h2>Cài đặt</h2><p>Bài làm được lưu trên thiết bị này. Muốn chuyển sang máy khác hoặc gửi giáo viên xem, hãy lưu ra tệp rồi mở tệp đó ở máy kia.</p>${ios&&!navigator.standalone?'<p>Trên iPhone, iPad: bấm nút Chia sẻ của Safari, chọn “Thêm vào MH chính”, rồi luôn mở web từ biểu tượng đó. Nếu chỉ mở trong Safari, máy có thể tự xoá bài làm sau 7 ngày không vào web.</p>':''}<button data-a="save">Lưu bài làm ra tệp</button><label>Mở tệp bài làm (thay bài đang có trên máy này)<input type="file" id="load" accept=".json,application/json"></label><p id="mm" role="status"></p><button data-a="lock">Khoá web trên máy này</button><button class="main" data-a="close">Đóng</button></div>`;menu.showModal()}
@@ -213,7 +217,7 @@ async function restore(f){try{const o=JSON.parse(await f.text());if(o.app!=='glo
 
 /* ---------- events ---------- */
 document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
-  if('go'in d)return go(d.go);if(d.say)return say(d.say);if(d.pr)return practice(d.pr);
+  if('go'in d)return go(d.go);if(d.say)return say(d.say);if(d.clip){vo.pause();return P.open(+d.clip,d.l)}if(d.pr)return practice(d.pr);
   if(d.o){const q=Q.deck[Q.i],ok=d.o===q[1];if(Q.lock)return;Q.lock=true;if(ok)Q.good++;document.querySelectorAll('[data-o]').forEach(x=>{if(x.dataset.o===q[1]){x.style.borderColor='var(--ok)';x.textContent+=' ✓'}else if(x===b)x.style.borderColor='var(--red)'});return setTimeout(()=>{Q.lock=false;Q.i++;ask()},ok?700:1800)}
   if(d.tool){tool=d.tool;document.querySelectorAll('[data-tool]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.tool===tool));document.querySelectorAll('.sheet').forEach(s=>s.classList.toggle('draw',tool!=='hand'));return}
   if(d.undo){const st=pages.get(d.undo);st.ink.pop();keep(st);notes(st);return draw(st)}
@@ -231,11 +235,10 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b
     case'flip':Q.back=!Q.back;return ask();case'nq':Q.i++;Q.back=false;return ask();
     case'big':{const p=b.closest('.pg');p.classList.toggle('big');b.textContent=p.classList.contains('big')?'Thu nhỏ':'Phóng to';return}
     case'retry':{const s=b.closest('.sheet');s.querySelector('.wait').textContent='Đang mở trang…';return loadPage(s)}
-    case'play':window.speechSynthesis?.cancel();vo.pause();if(P.busy)return;if(au.paused||P.part<0)P.unlock();return au.paused||P.part<0?P.seek(P.now(),true):au.pause();
-    case'sk':return P.seek(P.now()+ +d.s);case'to':P.unlock();return P.seek(+d.s,true);
-    case'gap':{const t=P.now(),g=[0,...P.A.gaps];return P.seek(+d.s>0?g.find(x=>x>t+.5)??t:g.findLast(x=>x<t-2)??0)}
-    case'ab':if(P.a==null)P.a=P.now();else if(P.b==null&&P.now()>P.a+1)P.b=P.now();else P.a=P.b=null;return P.tick();
-    case'mk':S.set('mk:'+P.id,Math.round(P.now()));return P.ui()}});
+    case'play':return P.toggle();
+    case'sk':return P.seek(P.now()+ +d.s);case'rep':P.rep=!P.rep;return b.setAttribute('aria-pressed',P.rep);
+    case'gap':{const t=P.now(),g=P.T.s;return P.seek(+d.s>0?g.find(x=>x>t+.3)??t:g.findLast(x=>x<t-1.5)??0)}
+    case'ab':if(P.a==null)P.a=P.now();else if(P.b==null&&P.now()>P.a+1)P.b=P.now();else P.a=P.b=null;return P.tick()}});
 document.addEventListener('focusin',e=>{if(e.target.matches('.it input'))focusIn=e.target});
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset.save)return S.set(t.dataset.save,t.value);
   if(t.dataset.j){const i=+t.closest('.ex').dataset.x;put(i,+t.dataset.j,t.value);if(cur.ex[i].t==='bank')used(i)}
@@ -247,6 +250,7 @@ $('#lockForm').addEventListener('submit',async e=>{e.preventDefault();const b=$(
   try{const k=await derive($('#pw').value,LK);await loadData(k,LK.v);if($('#remember').checked)S.set('key',{k,salt:LK.salt});$('#pw').value='';m.textContent='';$('#lock').hidden=true;navigator.storage?.persist?.();route()}
   catch(x){m.textContent=x?.name==='OperationError'?'Mật khẩu chưa đúng.':'Chưa tải được bài. Kiểm tra mạng rồi thử lại.'}b.disabled=false});
 addEventListener('hashchange',route);
+window.caches?.open('ge8').then(async c=>{for(const r of await c.keys())if(/\/audio\/[abc]\d\.enc/.test(r.url))c.delete(r)}).catch(()=>{}); // the long recordings used before
 let LK;
 (async()=>{await S.open();
   try{LK=await(await fetch('lock.json',{cache:'no-cache'})).json();S.set('lk',LK)}catch{LK=S.get('lk')}

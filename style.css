@@ -116,3 +116,9 @@ dialog form,dialog>div{display:grid;gap:12px}
 #player .r:first-child{flex-wrap:wrap;gap:4px 8px}#player output{margin-inline-start:auto}#player input[type=range]{order:1;flex:1 0 100%;height:28px}body{padding-bottom:180px}}
 @media(max-height:500px){#top{position:static}#player{display:flex;gap:10px;overflow-x:auto}#player .r{flex:none;margin:0}#player .r+.r{overflow:visible;margin:0}#player input[type=range]{flex:none;width:200px}}
 @media(max-width:360px){#player button{padding-inline:9px}#player .play{min-width:68px}#player output{font-size:14px}}
+.clips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.clips>span{font-weight:800}
+.clips button{display:flex;gap:8px;align-items:center;background:#a80a10;border-color:#a80a10;color:#fff}.clips small{font-weight:400;font-size:14px}.clips .on{box-shadow:0 0 0 3px var(--sun)}
+[data-clip] svg{width:18px;height:18px;fill:currentColor;flex:none}[data-clip] .q,[data-clip].run .p{display:none}[data-clip].run .q{display:inline}
+.sheet .pin{position:absolute;left:7.8%;translate:-50% -50%;width:max(30px,4.6%);aspect-ratio:1;min-height:0;padding:0;display:grid;place-items:center;border:2px solid #fff;border-radius:50%;background:#a80a10;color:#fff;z-index:1}
+.sheet .pin svg{width:55%;height:55%}.sheet .pin.on{background:#12292d}
+@media(max-width:560px){.sheet .pin{width:24px;border-width:1px}}
