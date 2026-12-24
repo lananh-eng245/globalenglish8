@@ -64,7 +64,7 @@ let cur=null,step=null,io=null;
 const go=h=>{if(location.hash==='#'+h)route();else location.hash=h};
 const link=(l,s)=>l.id.replace('.','-')+'-'+s;
 function route(){if(!D)return;
-  P.hide();io?.disconnect();pages.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  P.hide();io?.disconnect();pages.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls=[];Object.keys(pageUrl).forEach(k=>delete pageUrl[k]);
   const m=location.hash.match(/^#(\d)-(\d+)-([a-z-]+)$/);cur=m&&byId(m[1]+'.'+m[2]);step=cur&&(steps(cur).includes(m[3])?m[3]:'tu-vung');
   top_.hidden=false;if(cur){S.set('last',link(cur,step));lesson()}else home();window.scrollTo(0,0);app.focus({preventScroll:true})}
 
@@ -78,18 +78,19 @@ function home(){document.title='Global English 8';
   const c=location.hash.match(/^#kiem-tra-(\d)$/);if(c)check(D.units[c[1]-1])}
 
 const unitOf=l=>D.units.find(u=>u.lessons.includes(l));
-function check(u){top_.innerHTML=`<div class="wrap"><button data-go="">Lộ trình</button><b>Unit ${u.n}: Check your progress</b><button data-a="menu">Cài đặt</button></div>`;
-  app.innerHTML=`<div class="wrap"><div class="intro"><h1>Check your progress</h1><p class="mute">Ôn lại cả Unit ${u.n}. Viết thẳng lên trang hoặc gõ vào ô bên cạnh.</p></div>${u.check.map(p=>lbPage(p)).join('')}<div class="next">${D.units[u.n]?`<button class="main" data-go="${link(D.units[u.n].lessons[0],'tu-vung')}">Sang Unit ${u.n+1}</button>`:'<button class="main" data-go="">Về lộ trình</button>'}</div></div>`;
-  watch()}
+function check(u){setEx(u,'lb');top_.innerHTML=`<div class="wrap"><button data-go="">Lộ trình</button><b>Unit ${u.n}: Check your progress</b><button data-a="menu">Cài đặt</button></div>`;
+  app.innerHTML=`<div class="wrap"><div class="intro"><h1>Check your progress</h1><p class="mute">Ôn lại cả Unit ${u.n}. Xem trang sách rồi làm bài ngay bên dưới.</p></div>${u.check.map(p=>lbPage(p)).join('')}<div class="next">${D.units[u.n]?`<button class="main" data-go="${link(D.units[u.n].lessons[0],'tu-vung')}">Sang Unit ${u.n+1}</button>`:'<button class="main" data-go="">Về lộ trình</button>'}</div></div>`;
+  watch();EX.forEach((e,i)=>paint(i))}
 
 function lesson(){const l=cur,u=unitOf(l);document.title=l.id+' '+l.title;
   top_.innerHTML=`<div class="wrap"><button data-go="">Lộ trình</button><b>${l.id} ${esc(l.title)}</b><nav aria-label="Các phần của bài">${steps(l).map(s=>`<button data-go="${link(l,s)}" ${s===step?'aria-current="step"':''}>${stepName[s]}${isDone(l,s)?' ✓':''}</button>`).join('')}</nav><button data-a="menu">Cài đặt</button></div>`;
   const i=steps(l).indexOf(step),nx=steps(l)[i+1],all=lessons(),nl=all[all.indexOf(l)+1];
+  setEx(l,step==='bai-tap'?'wb':'lb');
   const head={'tu-vung':'Từ mới, cụm từ và mẫu câu','doc-nghe':"Đọc và nghe",'bai-tap':'Bài tập Workbook'}[step];
   app.innerHTML=`<div class="wrap"><div class="intro"><h1>${head}</h1><p class="mute">${esc(l.goal)}</p></div>${step==='tu-vung'?vocab(l):step==='doc-nghe'?l.lb.map(p=>lbPage(p)).join(''):wb(l)}
   <div class="next">${nx?`<button class="main" data-a="next" data-to="${link(l,nx)}">Xong, sang ${stepName[nx]}</button>`:`<button class="main" data-a="next" data-to="${nl?link(nl,'tu-vung'):''}">${nl?`Xong, sang bài ${nl.id}`:'Xong khoá học'}</button>`}</div></div>`;
   if(step==='tu-vung')practice('cards');else watch();
-  if(step==='bai-tap')l.ex.forEach((e,i)=>paint(i))}
+  if(step!=='tu-vung')EX.forEach((e,i)=>paint(i))}
 
 /* ---------- vocabulary ---------- */
 const li=a=>`<ul class="words">${a.map(([w,v])=>`<li>${sayBtn(w)}<span><b lang="en">${esc(w)}</b>${esc(v)}</span></li>`).join('')}</ul>`;
@@ -107,15 +108,19 @@ function ask(){const b=$('#pr'),q=Q.deck[Q.i];if(!b)return;
   else{b.innerHTML=`<form class="quiz" data-f="spell">${n}<div class="row" style="margin:0">${sayBtn(q[0])}<strong>${esc(q[1])}</strong></div><label for="sp">Viết từ tiếng Anh</label><input id="sp" lang="en" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="row"><button class="main">Kiểm tra</button></div><p id="spm" role="status"></p></form>`}}
 
 /* ---------- book pages with ink ---------- */
-const pages=new Map();let urls=[],tool='hand',color='#d5202f';
+const pages=new Map();let inkOn=false,urls=[],tool='hand',color='#d5202f';
 const tools=[['hand','Cuộn trang'],['pen','Bút'],['mark','Tô sáng'],['circle','Khoanh'],['text','Gõ chữ'],['rub','Tẩy']];
-const sheet=(n)=>`<div class="stick">${clipRow(n)}<div class="ink">${tools.map(([k,t])=>`<button data-tool="${k}" aria-pressed="${tool===k}">${t}</button>`).join('')}<button data-undo="${n}">Hoàn tác</button><button data-a="big">Phóng to</button></div><div class="pan"><div class="sheet ${tool==='hand'?'':'draw'}" data-p="${n}" style="aspect-ratio:1300/${n.startsWith('lb')?1550:1630}"><div class="wait">Đang mở trang…</div><canvas></canvas>${clipPins(n)}</div></div></div>`;
-const lbPage=p=>`<section class="pg">${sheet('lb-'+String(p).padStart(3,'0'))}<div class="ans"><div class="ex" style="border:0"><h3><span>Trang ${p-1}</span>Câu trả lời của em</h3><textarea style="min-height:220px" id="nt${p}" lang="en" aria-label="Câu trả lời trang ${p-1}" data-save="nt:lb-${p}" placeholder="Ghi số bài rồi viết câu trả lời, ví dụ: 3a …">${esc(S.get('nt:lb-'+p,''))}</textarea></div></div></section>`;
+const sheet=(n)=>`<div class="stick">${EX.some(e=>e.au&&'lb-'+String(e.p).padStart(3,'0')===n)?'':clipRow(n)}<div class="ink"><button data-a="ink" aria-expanded="${inkOn}">Viết lên trang</button><span class="tools" ${inkOn?'':'hidden'}>${tools.map(([k,t])=>`<button data-tool="${k}" aria-pressed="${tool===k}">${t}</button>`).join('')}<button data-undo="${n}">Hoàn tác</button></span><button data-a="big">Phóng to</button></div><div class="pan"><div class="sheet ${tool==='hand'?'':'draw'}" data-p="${n}" style="aspect-ratio:1300/${n.startsWith('lb')?1550:1630}"><div class="wait">Đang mở trang…</div><canvas></canvas>${clipPins(n)}</div></div></div>`;
+// one page = the picture of the page, then its exercises as web content below it
+const pageBlock=(n,ex)=>{const lb=n.startsWith('lb'),p=+n.slice(3),k='nt:'+n.replace(/-0+/,'-'),old=S.get(k,'');
+  const note=ex.length?`<details class="note-box" ${old?'open':''}><summary>Ghi chú thêm</summary>`:'<div class="note-box">';
+  return `<section class="pg">${sheet(n)}<div class="ans">${ex.map(i=>`<div class="ex ${EX[i].n?'':'read'}" data-x="${i}"></div>`).join('')}${lb?note+`<textarea id="nt${p}" lang="en" aria-label="Ghi chú trang ${p-1}" data-save="${k}" placeholder="${ex.length?'':'Ghi số bài rồi viết câu trả lời, ví dụ: 3a …'}">${esc(old)}</textarea>${ex.length?'</details>':'</div>'}`:''}</div></section>`};
+const lbPage=p=>pageBlock('lb-'+String(p).padStart(3,'0'),EX.flatMap((e,i)=>e.p===p?[i]:[]));
 function watch(){io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);loadPage(e.target)}}),{rootMargin:'900px'});
   document.querySelectorAll('.sheet').forEach(s=>{setup(s);io.observe(s)})}
 async function loadPage(s){const w=s.querySelector('.wait'),n=s.dataset.p;
   try{const u=URL.createObjectURL(new Blob([await open_(`book/${n}.enc`)],{type:'image/jpeg'}));urls.push(u);
-    const i=new Image();i.alt=`Trang ${+n.slice(3)-1} ${n.startsWith('lb')?"Learner's Book":'Workbook'}`;await new Promise((ok,no)=>{i.onload=ok;i.onerror=no;i.src=u});w.remove();s.prepend(i)}
+    const i=new Image();i.alt=`Trang ${+n.slice(3)-1} ${n.startsWith('lb')?"Learner's Book":'Workbook'}`;await new Promise((ok,no)=>{i.onload=ok;i.onerror=no;i.src=u});w.remove();s.prepend(i);pageUrl[n]=u;crops(s.closest('.pg'))}
   catch(e){w.innerHTML='<p>Chưa mở được trang này. Kiểm tra mạng rồi thử lại.</p><button data-a="retry">Thử lại</button>';w.style.zIndex=3}}
 function setup(s){const n=s.dataset.p,c=s.querySelector('canvas'),st={n,s,c,ink:structuredClone(S.get('ink:'+n,[]))};pages.set(n,st);
   const ro=new ResizeObserver(()=>{if(!s.isConnected)return ro.disconnect();const d=Math.min(devicePixelRatio||1,2);c.width=s.clientWidth*d;c.height=s.clientHeight*d;draw(st)});ro.observe(s);
@@ -146,32 +151,47 @@ function noteEl(st,o){const i=document.createElement('input');i.className='note'
   i.onblur=()=>{if(!i.value.trim()){st.ink=st.ink.filter(x=>x!==o);keep(st);i.remove()}};st.s.append(i);return i}
 function addNote(st,[x,y]){const o={t:'text',x:Math.min(x,.9),y:Math.max(0,y-.012),s:''};st.ink.push(o);noteEl(st,o).focus()}
 
-/* ---------- workbook exercises ---------- */
-const ak=i=>`ans:${cur.id}:${i}`;
+/* ---------- exercises ---------- */
+// EX = the exercises on screen. e.b is the text of the exercise as HTML; <i data-s="3"></i> in it is the place of item 3.
+let EX=[];
+const setEx=(l,k)=>{EX=(k==='wb'?l.ex:l.lx||l.cx||[]).map((e,i)=>({...e,key:k==='wb'?`ans:${l.id}:${i}`:`lx:${e.p}:${e.k}`}))};
+const ak=i=>EX[i].key, kind=(e,it)=>it.k||e.t;
 const val=i=>S.get(ak(i))||{v:{},done:false};
-function wb(l){const g=new Map();l.ex.forEach((e,i)=>{if(!g.has(e.p))g.set(e.p,[]);g.get(e.p).push(i)});
-  return [...g].map(([p,a])=>`<section class="pg">${sheet('wb-'+String(p+1).padStart(3,'0'))}<div class="ans">${a.map(i=>`<div class="ex" data-x="${i}"></div>`).join('')}</div></section>`).join('')}
-function paint(i){const e=cur.ex[i],b=document.querySelector(`[data-x="${i}"]`),s=val(i),long=['write','exact','open'].includes(e.t);
-  const id=j=>`x${cur.id.replace('.','_')}_${i}_${j}`;
-  let h=`<h3><span>${esc(e.n)}</span>${esc(e.q)}</h3>`;
-  if(e.t==='bank')h+=`<div class="bank" aria-label="Khung từ">${e.bank.map(w=>`<button data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div>`;
-  h+=`<div class="items ${long||e.t==='pick'||e.t==='num'?'wide':''}">`+e.i.map((it,j)=>{const v=s.v[j]??'';let f;
-    if(e.t==='pick'||e.t==='num')f=`<div class="op" role="group" aria-label="${esc(it.l)}">${(it.o||e.o).map(o=>`<button data-c="${j}" data-v="${esc(o)}" aria-pressed="${(Array.isArray(v)?v:[v]).includes(o)}">${esc(o)}</button>`).join('')}</div>`;
-    else if(long)f=`<textarea id="${id(j)}" data-j="${j}" lang="en" autocapitalize="sentences" ${e.t==='exact'?'spellcheck="false"':''}>${esc(v)}</textarea>`;
-    else f=`<input id="${id(j)}" data-j="${j}" lang="en" value="${esc(v)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">`;
-    return `<div class="it" data-it="${j}">${f.startsWith('<div')?`<span class="lb">${esc(it.l)}</span>`:`<label for="${id(j)}">${esc(it.l)}</label>`}${f}<div class="fb"></div></div>`}).join('')+'</div>';
-  if(e.t!=='open')h+=`<div class="row"><button class="main" data-chk="${i}">Kiểm tra</button><button data-show="${i}" ${s.done?'':'hidden'}>Xem đáp án</button><button data-redo="${i}" ${s.done?'':'hidden'}>Làm lại</button><span class="score" role="status"></span></div>`;
-  b.innerHTML=h;if(e.t==='bank')used(i);if(s.done)mark(i,!!s.shown)}
-function good(e,it,v){if(e.t==='pick'){const a=[].concat(v||[]);return a.length===it.a.length&&it.a.every(x=>a.includes(x))}
-  if(e.t==='num')return v===it.a[0];if(e.t==='exact')return strict(v)===strict(it.a[0]);return it.a.some(a=>norm(a)===norm(v))}
-function mark(i,show){const e=cur.ex[i],b=document.querySelector(`[data-x="${i}"]`),s=val(i);let ok=0;
-  e.i.forEach((it,j)=>{const r=b.querySelector(`[data-it="${j}"]`),f=r.querySelector('.fb'),v=s.v[j],emp=!v||!v.length,g=!emp&&good(e,it,v);r.classList.remove('ok','no');f.textContent='';if(g)ok++;
-    if(g){r.classList.add('ok');f.textContent='Đúng'}
-    else if(e.t==='write'&&!emp&&(show||s.done)){f.innerHTML=`<div class="sample">Câu mẫu: <span lang="en">${esc(it.a[0])}</span><br>So sánh với câu của em. Câu khác vẫn có thể đúng.</div>`}
-    else{r.classList.add('no');f.innerHTML=(emp?'Chưa làm':'Chưa đúng')+(show?`. Đáp án: <b lang="en">${esc(e.t==='pick'?it.a.join(' + '):it.a[0])}</b>`:'')}});
-  const o=b.querySelector('.score');if(o)o.textContent=e.t==='write'?`Khớp câu mẫu ${ok}/${e.i.length}`:`Đúng ${ok}/${e.i.length}`}
+function wb(l){const g=new Map();EX.forEach((e,i)=>{if(!g.has(e.p))g.set(e.p,[]);g.get(e.p).push(i)});
+  return [...g].map(([p,a])=>pageBlock('wb-'+String(p+1).padStart(3,'0'),a)).join('')}
+const free=k=>['open','short','poll'].includes(k);
+const uid=(i,j)=>ak(i).replace(/\W/g,'_')+'_'+j;
+function control(i,j,inl){const e=EX[i],it=e.i[j],k=kind(e,it),v=val(i).v[j]??'',id=uid(i,j),lab=esc(it.l||`${e.n} ${j+1}`);
+  if(k==='pick'||k==='num'||k==='poll')return `<span class="op ${inl&&k!=='num'?'inl':''}" role="group" aria-label="${lab}">${(it.o||e.o).map(o=>`<button data-c="${j}" data-v="${esc(o)}" aria-pressed="${[].concat(v).includes(o)}">${esc(o)}</button>`).join(inl&&k!=='num'&&!it.nos?'<span class="sl">/</span>':'')}</span>`;
+  if(k==='write'||k==='exact'||k==='open')return `<textarea id="${id}" data-j="${j}" lang="en" aria-label="${lab}" rows="${it.r||(inl&&k!=='open'?1:2)}" style="min-height:${(1.55*(it.r||(inl&&k!=='open'?1:2))+1).toFixed(1)}em" autocapitalize="sentences" ${k==='exact'?'spellcheck="false"':''}>${esc(v)}</textarea>`;
+  const w=Math.max(6,Math.min(26,...[(it.a||[]).reduce((m,x)=>Math.max(m,x.length),0)+3||12]));
+  return `<input id="${id}" data-j="${j}" lang="en" aria-label="${lab}" value="${esc(v)}" ${inl?`style="width:${k==='short'?14:w}ch"`:''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">`}
+function paint(i){const e=EX[i],b=document.querySelector(`[data-x="${i}"]`),s=val(i),gr=e.i.some(it=>!free(kind(e,it)));
+  const slot=j=>{const it=e.i[j],k=kind(e,it),big=k==='write'||k==='exact'||k==='open';return `<span class="it ${big?'blk':k==='pick'||k==='poll'||k==='num'?'sl-it':'sl-it g'}" data-it="${j}">${nr(it)&&k!=='pick'?nr(it):''}${control(i,j,true)}${nr(it)&&k==='pick'?nr(it):''}<span class="fb"></span></span>`};
+  const nr=it=>/^\d+$/.test(it.l||'')&&!it.h?`<sup>${it.l}</sup>`:'';
+  const body=e.b&&e.b.replace(/<i data-s="(\d+)"><\/i>/g,(_,j)=>slot(+j));
+  const long=['write','exact','open','pick','num'].includes(e.t),rest=e.i.map((it,j)=>j).filter(j=>!e.b||!e.b.includes(`data-s="${j}"`));
+  const num=/^\d+$/.test(e.n);
+  let h=(e.s?`<h4 class="sect" lang="en">${e.s}</h4>`:'')+(e.n||e.h||e.au?`<header class="exh">${e.n?`<b class="${num?'nb':'tag'}">${esc(e.n)}</b>`:''}<div>${e.h?`<h3 lang="en">${e.h}</h3>`:''}${e.q?`<p class="${e.h?'vi':'q'}">${esc(e.q)}</p>`:''}</div>${e.au?`<button class="hear" data-clip="${e.au}" data-l="Bài ${esc(e.n)}">${tri}<span>Nghe</span></button>`:''}</header>`:'');
+  if(e.bank)h+=`<div class="bank" aria-label="Khung từ">${e.bank.map(w=>`<button data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div>`;
+  if(body)h+=`<div class="body" lang="en">${body}</div>`;
+  if(rest.length)h+=`<div class="items ${long?'wide':''}">`+rest.map(j=>`<div class="it" data-it="${j}">${['pick','num'].includes(kind(e,e.i[j]))?`<span class="lb">${esc(e.i[j].l||'')}</span>`:`<label class="lb" for="${uid(i,j)}">${esc(e.i[j].l||'')}</label>`}${control(i,j)}<span class="fb"></span></div>`).join('')+'</div>';
+  if(gr)h+=`<div class="row"><button class="main" data-chk="${i}">Kiểm tra</button><button data-show="${i}" ${s.done?'':'hidden'}>Xem đáp án</button><button data-redo="${i}" ${s.done?'':'hidden'}>Làm lại</button><span class="score" role="status"></span></div>`;
+  b.innerHTML=h;crops(b);if(e.bank)used(i);if(s.done)mark(i,!!s.shown)}
+// pictures inside an exercise are cut from the page picture, once that is loaded
+const pageUrl={};
+function crops(root=document){root.querySelectorAll('.crop').forEach(c=>{const n=c.closest('.pg')?.querySelector('.sheet')?.dataset.p,u=pageUrl[c.dataset.n||n];if(u)c.style.backgroundImage=`url(${u})`})}
+function good(e,it,v){const k=kind(e,it);if(k==='pick'){const a=[].concat(v||[]);return a.length===it.a.length&&it.a.every(x=>a.includes(x))}
+  if(k==='num')return v===it.a[0];if(k==='exact')return strict(v)===strict(it.a[0]);return it.a.some(a=>norm(a)===norm(v))}
+function mark(i,show){const e=EX[i],b=document.querySelector(`[data-x="${i}"]`),s=val(i);let ok=0,n=0,wr=0;
+  e.i.forEach((it,j)=>{const k=kind(e,it);if(free(k))return;n++;if(k==='write')wr++;
+    const r=b.querySelector(`[data-it="${j}"]`),f=r.querySelector('.fb'),v=s.v[j],emp=!v||!v.length,g=!emp&&good(e,it,v);r.classList.remove('ok','no');f.textContent='';if(g)ok++;
+    if(g){r.classList.add('ok');f.innerHTML='<span aria-label="Đúng">✓</span>'}
+    else if(k==='write'&&!emp&&(show||s.done)){f.innerHTML=`<span class="sample">Câu mẫu: <span lang="en">${esc(it.a[0])}</span> So sánh với câu của em. Câu khác vẫn có thể đúng.</span>`}
+    else{r.classList.add('no');f.innerHTML=show?`<b lang="en">${esc(k==='pick'?it.a.join(' + '):it.a[0])}</b>`:`<span aria-label="${emp?'Chưa làm':'Chưa đúng'}">${emp?'?':'✗'}</span>`}});
+  const o=b.querySelector('.score');if(o)o.textContent=wr===n?`Khớp câu mẫu ${ok}/${n}`:`Đúng ${ok}/${n}`}
 function put(i,j,v){const s=structuredClone(val(i));s.v[j]=v;s.done=false;s.shown=false;S.set(ak(i),s);const r=document.querySelector(`[data-x="${i}"] [data-it="${j}"]`);r.classList.remove('ok','no');r.querySelector('.fb').textContent=''}
-function used(i){const e=cur.ex[i],c={};Object.values(val(i).v).forEach(v=>{const k=norm(v);if(k)c[k]=(c[k]||0)+1});document.querySelectorAll(`[data-x="${i}"] [data-w]`).forEach(b=>{const k=norm(b.dataset.w),u=c[k]>0;if(u)c[k]--;b.classList.toggle('used',u)})}
+function used(i){const e=EX[i],c={};Object.values(val(i).v).forEach(v=>{const k=norm(v);if(k)c[k]=(c[k]||0)+1});document.querySelectorAll(`[data-x="${i}"] [data-w]`).forEach(b=>{const k=norm(b.dataset.w),u=c[k]>0;if(u)c[k]--;b.classList.toggle('used',u)})}
 let focusIn=null;
 
 /* ---------- audio: one encrypted clip per listening exercise ---------- */
@@ -209,7 +229,7 @@ const clipPins=n=>clipsOf(n).filter(x=>x.y).map(x=>`<button class="pin" data-cli
 /* ---------- settings, backup ---------- */
 function settings(){menu.innerHTML=`<div><h2>Cài đặt</h2><p>Bài làm được lưu trên thiết bị này. Muốn chuyển sang máy khác hoặc gửi giáo viên xem, hãy lưu ra tệp rồi mở tệp đó ở máy kia.</p>${ios&&!navigator.standalone?'<p>Trên iPhone, iPad: bấm nút Chia sẻ của Safari, chọn “Thêm vào MH chính”, rồi luôn mở web từ biểu tượng đó. Nếu chỉ mở trong Safari, máy có thể tự xoá bài làm sau 7 ngày không vào web.</p>':''}<button data-a="save">Lưu bài làm ra tệp</button><label>Mở tệp bài làm (thay bài đang có trên máy này)<input type="file" id="load" accept=".json,application/json"></label><p id="mm" role="status"></p><button data-a="lock">Khoá web trên máy này</button><button class="main" data-a="close">Đóng</button></div>`;menu.showModal()}
 const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
-const own=k=>/^(ans|pt|nt|ink|done|mk|pos|last)/.test(k);
+const own=k=>/^(ans|lx|pt|nt|ink|done|mk|pos|last)/.test(k);
 async function backup(){const o={app:'globalenglish8',at:new Date().toISOString(),data:Object.fromEntries([...S.m].filter(([k])=>own(k)))};const a=document.createElement('a'),d=new Date(),f=new File([JSON.stringify(o)],`bai-lam-global-english-8-${d.getDate()}-${d.getMonth()+1}.json`,{type:'application/json'});
   if(ios&&navigator.canShare?.({files:[f]}))try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}
   a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
@@ -222,9 +242,9 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b
   if(d.tool){tool=d.tool;document.querySelectorAll('[data-tool]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.tool===tool));document.querySelectorAll('.sheet').forEach(s=>s.classList.toggle('draw',tool!=='hand'));return}
   if(d.undo){const st=pages.get(d.undo);st.ink.pop();keep(st);notes(st);return draw(st)}
   if(d.w){const x=b.closest('.ex'),i=+x.dataset.x,ins=[...x.querySelectorAll('input')];let t=focusIn&&ins.includes(focusIn)&&!focusIn.value?focusIn:ins.find(n=>!n.value);if(!t)return;t.value=d.w;put(i,+t.dataset.j,d.w);used(i);focusIn=ins.slice(ins.indexOf(t)+1).find(n=>!n.value)||null;return}
-  if('c'in d){const i=+b.closest('.ex').dataset.x,j=+d.c,e=cur.ex[i],multi=e.t==='pick'&&e.i[j].a.length>1;let v=val(i).v[j];
+  if('c'in d){const i=+b.closest('.ex').dataset.x,j=+d.c,e=EX[i],multi=kind(e,e.i[j])==='pick'&&e.i[j].a.length>1;let v=val(i).v[j];
     if(multi){v=[].concat(v||[]);v=v.includes(d.v)?v.filter(x=>x!==d.v):[...v,d.v]}else v=v===d.v?'':d.v;put(i,j,v);
-    b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',[].concat(v).includes(x.dataset.v)));return}
+    b.closest('.op').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',[].concat(v).includes(x.dataset.v)));return}
   if(d.chk){const i=+d.chk,s=structuredClone(val(i));s.done=true;S.set(ak(i),s);mark(i,!!s.shown);const x=b.closest('.ex');x.querySelector('[data-show]').hidden=x.querySelector('[data-redo]').hidden=false;return}
   if(d.show){const i=+d.show,s=structuredClone(val(i));s.done=s.shown=true;S.set(ak(i),s);return mark(i,true)}
   if(d.redo){S.del(ak(+d.redo));return paint(+d.redo)}
@@ -233,6 +253,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b
     case'lock':S.del('key');au.pause();return setTimeout(()=>location.reload(),200);
     case'next':S.set('done:'+cur.id+':'+step,1);return go(d.to);
     case'flip':Q.back=!Q.back;return ask();case'nq':Q.i++;Q.back=false;return ask();
+    case'ink':{inkOn=!inkOn;document.querySelectorAll('[data-a=ink]').forEach(x=>{x.setAttribute('aria-expanded',inkOn);x.nextElementSibling.hidden=!inkOn});$(`[data-tool=${inkOn?'pen':'hand'}]`).click();return}
     case'big':{const p=b.closest('.pg');p.classList.toggle('big');b.textContent=p.classList.contains('big')?'Thu nhỏ':'Phóng to';return}
     case'retry':{const s=b.closest('.sheet');s.querySelector('.wait').textContent='Đang mở trang…';return loadPage(s)}
     case'play':return P.toggle();
@@ -241,7 +262,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b
     case'ab':if(P.a==null)P.a=P.now();else if(P.b==null&&P.now()>P.a+1)P.b=P.now();else P.a=P.b=null;return P.tick()}});
 document.addEventListener('focusin',e=>{if(e.target.matches('.it input'))focusIn=e.target});
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset.save)return S.set(t.dataset.save,t.value);
-  if(t.dataset.j){const i=+t.closest('.ex').dataset.x;put(i,+t.dataset.j,t.value);if(cur.ex[i].t==='bank')used(i)}
+  if(t.dataset.j){const i=+t.closest('.ex').dataset.x;put(i,+t.dataset.j,t.value);if(EX[i].bank)used(i)}
   if(t.id==='seek'){P.drag=true;$('#tm').textContent=time(+t.value)}});
 document.addEventListener('change',e=>{const t=e.target;if(t.id==='seek'){P.drag=false;P.seek(+t.value)}if(t.id==='rate')au.playbackRate=au.defaultPlaybackRate=+t.value;if(t.id==='load'&&t.files[0])restore(t.files[0])});
 document.addEventListener('submit',e=>{e.preventDefault();
