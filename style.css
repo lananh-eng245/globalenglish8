@@ -148,3 +148,4 @@ dialog form,dialog>div{display:grid;gap:12px}
 @media(max-width:560px){.ex{font-size:17px}.exh{gap:10px}.bx{padding:14px}.bx .hd{margin:0 -14px;padding-inline:14px}.body .in{padding-inline-start:12px}.hear{padding-inline:12px}}
 .sect{font-size:24px;font-weight:800;color:var(--red);margin:0 0 10px;line-height:1.2}
 .two .sl-it .op:not(.inl) button{min-width:32px;padding:2px 5px}
+.bx.poem{gap:0;row-gap:0}.bx.poem p{margin:0;line-height:1.7}.bx.poem .sp{height:14px}.body .vi{color:var(--mute);font-size:16px}
