@@ -64,7 +64,7 @@ let cur=null,step=null,io=null;
 const go=h=>{if(location.hash==='#'+h)route();else location.hash=h};
 const link=(l,s)=>l.id.replace('.','-')+'-'+s;
 function route(){if(!D)return;
-  P.hide();io?.disconnect();pages.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls=[];Object.keys(pageUrl).forEach(k=>delete pageUrl[k]);
+  P.hide();io?.disconnect();pages.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
   const m=location.hash.match(/^#(\d)-(\d+)-([a-z-]+)$/);cur=m&&byId(m[1]+'.'+m[2]);step=cur&&(steps(cur).includes(m[3])?m[3]:'tu-vung');
   top_.hidden=false;if(cur){S.set('last',link(cur,step));lesson()}else home();window.scrollTo(0,0);app.focus({preventScroll:true})}
 
@@ -118,9 +118,9 @@ const pageBlock=(n,ex)=>{const lb=n.startsWith('lb'),p=+n.slice(3),k='nt:'+n.rep
 const lbPage=p=>pageBlock('lb-'+String(p).padStart(3,'0'),EX.flatMap((e,i)=>e.p===p?[i]:[]));
 function watch(){io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);loadPage(e.target)}}),{rootMargin:'900px'});
   document.querySelectorAll('.sheet').forEach(s=>{setup(s);io.observe(s)})}
-async function loadPage(s){const w=s.querySelector('.wait'),n=s.dataset.p;
+async function loadPage(s){crops(s.closest('.pg'));const w=s.querySelector('.wait'),n=s.dataset.p;
   try{const u=URL.createObjectURL(new Blob([await open_(`book/${n}.enc`)],{type:'image/jpeg'}));urls.push(u);
-    const i=new Image();i.alt=`Trang ${+n.slice(3)-1} ${n.startsWith('lb')?"Learner's Book":'Workbook'}`;await new Promise((ok,no)=>{i.onload=ok;i.onerror=no;i.src=u});w.remove();s.prepend(i);pageUrl[n]=u;crops(s.closest('.pg'))}
+    const i=new Image();i.alt=`Trang ${+n.slice(3)-1} ${n.startsWith('lb')?"Learner's Book":'Workbook'}`;await new Promise((ok,no)=>{i.onload=ok;i.onerror=no;i.src=u});w.remove();s.prepend(i)}
   catch(e){w.innerHTML='<p>Chưa mở được trang này. Kiểm tra mạng rồi thử lại.</p><button data-a="retry">Thử lại</button>';w.style.zIndex=3}}
 function setup(s){const n=s.dataset.p,c=s.querySelector('canvas'),st={n,s,c,ink:structuredClone(S.get('ink:'+n,[]))};pages.set(n,st);
   const ro=new ResizeObserver(()=>{if(!s.isConnected)return ro.disconnect();const d=Math.min(devicePixelRatio||1,2);c.width=s.clientWidth*d;c.height=s.clientHeight*d;draw(st)});ro.observe(s);
@@ -177,10 +177,12 @@ function paint(i){const e=EX[i],b=document.querySelector(`[data-x="${i}"]`),s=va
   if(body)h+=`<div class="body" lang="en">${body}</div>`;
   if(rest.length)h+=`<div class="items ${long?'wide':''}">`+rest.map(j=>`<div class="it" data-it="${j}">${['pick','num'].includes(kind(e,e.i[j]))?`<span class="lb">${esc(e.i[j].l||'')}</span>`:`<label class="lb" for="${uid(i,j)}">${esc(e.i[j].l||'')}</label>`}${control(i,j)}<span class="fb"></span></div>`).join('')+'</div>';
   if(gr)h+=`<div class="row"><button class="main" data-chk="${i}">Kiểm tra</button><button data-show="${i}" ${s.done?'':'hidden'}>Xem đáp án</button><button data-redo="${i}" ${s.done?'':'hidden'}>Làm lại</button><span class="score" role="status"></span></div>`;
-  b.innerHTML=h;crops(b);if(e.bank)used(i);if(s.done)mark(i,!!s.shown)}
-// pictures inside an exercise are cut from the page picture, once that is loaded
-const pageUrl={};
-function crops(root=document){root.querySelectorAll('.crop').forEach(c=>{const n=c.closest('.pg')?.querySelector('.sheet')?.dataset.p,u=pageUrl[c.dataset.n||n];if(u)c.style.backgroundImage=`url(${u})`})}
+  b.innerHTML=h;if(b.dataset.pic)crops(b);b.dataset.pic=1;if(e.bank)used(i);if(s.done)mark(i,!!s.shown)}
+// pictures inside an exercise: one pack per book page, opened when the page comes near
+const pics={};
+function crops(root=document){const im=[...root.querySelectorAll('.crop[data-k]:not([src])')];[...new Set(im.map(c=>c.dataset.k.split('/')[0]))].forEach(async n=>{
+  try{const u=await(pics[n]||=open_(`pic/${n}.enc?v=${D.pic[n]}`).then(b=>{const h=new DataView(b).getUint32(0);let o=4+h;return JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,h))).map(l=>URL.createObjectURL(new Blob([b.slice(o,o+=l)],{type:'image/webp'})))}));
+    im.forEach(c=>{const[p,k]=c.dataset.k.split('/');if(p===n)c.src=u[k]})}catch(e){delete pics[n];if(im.some(c=>c.isConnected))setTimeout(()=>crops(root),5000)}})}
 function good(e,it,v){const k=kind(e,it);if(k==='pick'){const a=[].concat(v||[]);return a.length===it.a.length&&it.a.every(x=>a.includes(x))}
   if(k==='num')return v===it.a[0];if(k==='exact')return strict(v)===strict(it.a[0]);return it.a.some(a=>norm(a)===norm(v))}
 function mark(i,show){const e=EX[i],b=document.querySelector(`[data-x="${i}"]`),s=val(i);let ok=0,n=0,wr=0;
